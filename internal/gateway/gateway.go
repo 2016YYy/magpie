@@ -2341,9 +2341,20 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 					at, bare := provider.OnlyBare(shown, bares)
 					was := labels
 					rows, labels = make([]provider.Entry, len(at)), make([]string, len(at))
+					// Cindy files a row under the maker its id names
+					// (wH in its app: the part before the slash, else
+					// deepseek-*, gpt-* …, else a nameless 对话), so a
+					// routing group listed by a bare id, basic or the
+					// deepseek-v4-pro of auto/deepseek-v4-pro, sat among
+					// one maker's models and no row read as a group
+					// (jnetuuuuu on X). There it keeps the id it is
+					// routed by, group/basic or auto/deepseek-v4-pro,
+					// which a request reaches the group by too, and
+					// still stands for the rows the bare id stood for
+					keepGroups := agent == "cindy"
 					for i, j := range at {
 						rows[i], labels[i] = shown[j], was[j]
-						if bare[i] != "" {
+						if bare[i] != "" && !(keepGroups && shown[j].Group != "") {
 							ids[i] = bare[i]
 						}
 					}
@@ -7133,6 +7144,15 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	// (nameless_calls.go, #7565), relayed or translated.
 	if from == provider.Responses {
 		body = namelessItemsOut(body)
+		// a side turn magpie answers by a model it chose (a title, a
+		// description, a summary, a commit message, a prediction) offers
+		// none of the thread's tools, which a model called or answered
+		// with no message over (#6910, #9096); one sent in Codex's own
+		// shape (a ChatGPT account, a relay taking it as sent) goes as
+		// Codex sent it (sideToolsKept)
+		if keep, side := sideTools(r.Context()); side && !sideToolsKept(p, r.Header, model) {
+			body = codexSideBody(body, keep)
+		}
 	}
 	// Native ChatGPT accounts accept standalone tool outputs themselves.
 	if from == provider.Responses && (p.Account == nil || p.Account.Agent != "codex") {
